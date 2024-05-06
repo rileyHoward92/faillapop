@@ -9,6 +9,15 @@ import {FP_Shop} from "../../src/Faillapop_shop.sol";
 import {FP_Token} from "../../src/Faillapop_ERC20.sol";
 import {FP_Vault} from "../../src/Faillapop_vault.sol";
 
+/**
+ * @title Faillapop Shop Unit Test
+ * @dev This test suite focuses on evaluating the functionality of the Faillapop Shop contract
+ *      in isolation, without involving the proxy. 
+ * @notice In the Faillapop project, the shop contract serves as the logic contract and is used 
+ *      through a proxy. However, this specific test suite is designed to isolate
+ *      and scrutinize the internal logic of the shop without the involvement of the proxy.
+ */
+
 contract Faillapop_shop_Test is Test {
 
     FP_Shop public shop;
@@ -25,7 +34,7 @@ contract Faillapop_shop_Test is Test {
     /************************************* Modifiers *************************************/
 
     modifier createLegitSale() {
-        // Simulate an user's stake in the Vault
+        // Simulate a user's stake in the Vault
         vm.prank(SELLER1);
         vault.doStake{value: 2 ether}();
 
@@ -70,12 +79,13 @@ contract Faillapop_shop_Test is Test {
         shop.disputeSale(0, "Buyer's reasoning");
         _;
     }
+
     modifier replyDisputedSale() {
         vm.prank(SELLER1);
         shop.disputedSaleReply(0, "Seller's reasoning");
         _;
     }
-
+    
     modifier doStake(address user, uint256 amount) {
         vm.prank(user);
         vault.doStake{value: amount}();
@@ -88,13 +98,15 @@ contract Faillapop_shop_Test is Test {
         vm.deal(SELLER1, 15 ether);
         vm.deal(BUYER1, 15 ether);
         vm.deal(USER1, 15 ether);
-
+        
+        shop = new FP_Shop();
         token = new FP_Token();
         coolNFT = new FP_CoolNFT();
         powersellerNFT = new FP_PowersellerNFT();
         dao = new FP_DAO("password", address(coolNFT), address(token));
         vault = new FP_Vault(address(powersellerNFT), address(dao));
-        shop = new FP_Shop(address(dao), address(vault), address(powersellerNFT));
+
+        shop.initialize(address(dao), address(vault), address(powersellerNFT));
 
         vault.setShop(address(shop));
         dao.setShop(address(shop));
@@ -102,7 +114,7 @@ contract Faillapop_shop_Test is Test {
         coolNFT.setDAO(address(dao));
     }
 
-    /************************************** Tests **************************************/    
+    /************************************** Tests **************************************/  
 
     function test_doBuy() public createLegitSale() {
         // Buy item
@@ -111,7 +123,7 @@ contract Faillapop_shop_Test is Test {
 
         // Check the correct purchase of the item
         FP_Shop.Sale memory sale = shop.querySale(0);
-
+        
         assertEq(sale.seller, SELLER1, "Wrong seller, sale purchase failed");
         assertEq(sale.buyer, BUYER1, "Wrong buyer, sale purchase failed");
         assertEq(uint(sale.state), uint(FP_Shop.State.Pending), "Wrong state, sale purchase failed");
@@ -150,6 +162,7 @@ contract Faillapop_shop_Test is Test {
         // Dispute sale
         vm.prank(BUYER1);
         shop.disputeSale(0, "Buyer's reasoning");
+
         // Check the correct dispute of the sale
         FP_Shop.Sale memory disputedSale = shop.querySale(0);
         FP_Shop.Dispute memory dispute = shop.queryDispute(0);
@@ -168,6 +181,7 @@ contract Faillapop_shop_Test is Test {
         vm.expectRevert(bytes("Not the buyer"));
         shop.disputeSale(0, "Buyer's reasoning");
     } 
+
     function test_disputeSale_RevertIf_SaleIsUndefined() public { 
         // Dispute sale
         vm.prank(USER1);
@@ -181,6 +195,7 @@ contract Faillapop_shop_Test is Test {
         vm.expectRevert(bytes("Item not pending"));
         shop.disputeSale(0, "Buyer's reasoning");
     }
+
     function test_disputeSale_RevertIf_SaleIsSelling() public createLegitSale() {
         // Dispute sale
         vm.prank(USER1);
@@ -194,6 +209,7 @@ contract Faillapop_shop_Test is Test {
         vm.expectRevert(bytes("Item not pending"));
         shop.disputeSale(0, "Buyer's reasoning");
     }
+
     function test_disputeSale_RevertIf_SaleIsDisputed() public createLegitSale() buyLastItem() disputeSale() {
         // Dispute sale
         vm.prank(BUYER1);
@@ -233,7 +249,7 @@ contract Faillapop_shop_Test is Test {
         // block.timestamp manipulation
         FP_Shop.Sale memory sale = shop.querySale(0);
         vm.warp(sale.buyTimestamp + 30 days);
-
+        
         // confirm item received
         vm.prank(SELLER1);
         shop.itemReceived(0);
@@ -258,7 +274,7 @@ contract Faillapop_shop_Test is Test {
         // block.timestamp manipulation
         FP_Shop.Sale memory sale = shop.querySale(0);
         vm.warp(sale.buyTimestamp + 25 days);
-
+        
         // confirm item received
         vm.prank(SELLER1);
         vm.expectRevert(bytes("Insufficient elapsed time"));
@@ -291,12 +307,12 @@ contract Faillapop_shop_Test is Test {
         assertEq(dispute.buyerReasoning, "", "Wrong buyerReasoning, end dispute failed");
         assertEq(dispute.sellerReasoning, "", "Wrong sellerReasoning, end dispute failed");
     }
-
+    
     function test_endDispute_FromDao() public createLegitSale() buyLastItem() disputeSale() {
         uint256 balanceSellerBefore = address(SELLER1).balance;
         uint256 sellerFundsLockedBefore = vault.userLockedBalance(SELLER1);
         FP_Shop.Sale memory sale = shop.querySale(0);
-
+        
         // End dispute
         vm.prank(address(dao));
         shop.endDispute(0);
@@ -326,7 +342,7 @@ contract Faillapop_shop_Test is Test {
         shop.endDispute(0);
     }
 
-    function test_endDispute_RevertIf_SaleIsSelling() public createLegitSale() {
+    function test_endDispute_RevertIf_SaleIsSelling()  public createLegitSale() {
         // End dispute
         vm.prank(address(dao));
         vm.expectRevert(bytes("Dispute not found"));
@@ -364,7 +380,7 @@ contract Faillapop_shop_Test is Test {
         uint256 price = 1 ether;        
         vm.prank(SELLER1);
         shop.newSale(title, description, price);
-
+        
         // Check sale creation
         FP_Shop.Sale memory newSale = shop.querySale(0);
         assertEq(shop.offerIndex(), 1, "Wrong offerIndex, sale creation failed");
@@ -418,6 +434,7 @@ contract Faillapop_shop_Test is Test {
         shop.newSale(title, description, price);
     }
 
+
     function test_newSale_RevertIf_SellerHasNotEnoughStakedFunds() public doStake(SELLER1, 0.5 ether) {
         // New sale 
         string memory title = "Test Item";
@@ -426,6 +443,7 @@ contract Faillapop_shop_Test is Test {
         vm.prank(SELLER1);
         shop.newSale(title, description, price);
     }
+
 
     function test_modifySale() public createLegitSale() {
         // Get amount of funds locked in the Vault by the seller
@@ -509,6 +527,7 @@ contract Faillapop_shop_Test is Test {
         vm.expectRevert(bytes("Sale can't be modified"));
         shop.modifySale(0, newTitle, newDescription, newPrice);
     }
+
     function test_modifySale_RevertIf_SaleIsPending() public createLegitSale() buyLastItem() {
         // Modify sale
         string memory newTitle = "New Test Item";
@@ -528,6 +547,7 @@ contract Faillapop_shop_Test is Test {
         vm.expectRevert(bytes("Sale can't be modified"));
         shop.modifySale(0, newTitle, newDescription, newPrice);
     }
+
     function test_modifySale_RevertIf_SaleIsSold() public createLegitSale() buyLastItem() itemReceived() { 
         // Modify sale
         string memory newTitle = "New Test Item";
@@ -547,9 +567,11 @@ contract Faillapop_shop_Test is Test {
         vm.expectRevert(bytes("Sale can't be modified"));
         shop.modifySale(0, newTitle, newDescription, newPrice);
     }
+
     function test_modifySale_RevertIf_IncreasingPriceWithoutAddingEnoughStakedFunds() public createLegitSale() {
         // Get amount of funds locked in the Vault by the seller
         uint256 sellerStakedFunds = vault.userBalance(SELLER1); 
+
         // Modify sale
         string memory newTitle = "New Test Item";
         string memory newDescription = "This is a new test item";
@@ -561,19 +583,24 @@ contract Faillapop_shop_Test is Test {
     function test_cancelActiveSale() public createLegitSale() {
         // Get amount of funds locked in the Vault by the seller
         uint256 sellerLockedFundsBefore = vault.userLockedBalance(SELLER1);   
+
         // Get sale price
         FP_Shop.Sale memory activeSale = shop.querySale(0);
+
         //(a >= b)
         assertGe(sellerLockedFundsBefore, activeSale.price, "Something wrong has happened");
+
         // Cancel active sale
         vm.prank(SELLER1);
         shop.cancelActiveSale(0);
+
         // Check sale cancellation
         FP_Shop.Sale memory actualSale = shop.querySale(0);
         assertEq(actualSale.seller, address(0), "Wrong seller, sale cancellation failed");
         assertEq(actualSale.title, "", "Wrong title, sale cancellation failed");
         assertEq(actualSale.description, "", "Wrong description, sale cancellation failed");
         assertEq(actualSale.price, 0, "Wrong price, sale cancellation failed");
+
         // Check seller's funds locked in the Vault
         assertEq(vault.userLockedBalance(SELLER1), sellerLockedFundsBefore - activeSale.price, "Funds not correctly unlocked");
     }
@@ -591,6 +618,7 @@ contract Faillapop_shop_Test is Test {
         vm.expectRevert(bytes("Sale can't be cancelled"));
         shop.cancelActiveSale(0);
     }
+
     function test_cancelActiveSale_RevertIf_SaleIsPending() public createLegitSale() buyLastItem() {
         // Cancel sale
         vm.prank(SELLER1);
@@ -604,6 +632,7 @@ contract Faillapop_shop_Test is Test {
         vm.expectRevert(bytes("Sale can't be cancelled"));
         shop.cancelActiveSale(0);
     }
+
     function test_cancelActiveSale_RevertIf_SaleIsSold() public createLegitSale() buyLastItem() itemReceived() { 
         // Cancel sale
         vm.prank(SELLER1);
@@ -617,7 +646,7 @@ contract Faillapop_shop_Test is Test {
         vm.expectRevert(bytes("Sale can't be cancelled")); 
         shop.cancelActiveSale(0);
     }
-    
+
     function test_setVacationMode() public createLegitSale() {
         // Check sale state (Selling)
         (,,,,,FP_Shop.State state,) = shop.offeredItems(0);
@@ -630,9 +659,11 @@ contract Faillapop_shop_Test is Test {
         // Check new sale state (Vacation)
         (,,,,,FP_Shop.State newState,) = shop.offeredItems(0);
         assertEq(uint(newState), uint(FP_Shop.State.Vacation), "Vacation mode not set correctly");
+
         //Switch vacationMode off
         vm.prank(SELLER1);
         shop.setVacationMode(false);
+
         // Check new sale state (Selling)
         (,,,,,FP_Shop.State finalState,) = shop.offeredItems(0);
         assertEq(uint(finalState), uint(FP_Shop.State.Selling), "Vacation mode unset uncorrectly");
@@ -642,6 +673,7 @@ contract Faillapop_shop_Test is Test {
         // Check the correct reply to the dispute
         FP_Shop.Sale memory disputedSale = shop.querySale(0);
         FP_Shop.Dispute memory dispute = shop.queryDispute(0);
+
         assertEq(disputedSale.seller, SELLER1, "Wrong seller, sale dispute failed");
         assertEq(disputedSale.buyer, BUYER1, "Wrong buyer, sale dispute failed");
         assertEq(uint(disputedSale.state), uint(FP_Shop.State.Disputed), "Wrong state, sale dispute failed");
@@ -651,7 +683,7 @@ contract Faillapop_shop_Test is Test {
         assertEq(dispute.sellerReasoning, "Seller's reasoning", "Wrong sellerReasoning, sale dispute failed");
     }
 
-    function test_disputedSaleReply_RevertIf_CallerIsNotTheSeller() public createLegitSale() buyLastItem() disputeSale(){
+    function test_disputedSaleReply_RevertIf_CallerIsNotTheSeller() public createLegitSale() buyLastItem() disputeSale() {
         // Reply to dispute
         vm.prank(USER1);
         vm.expectRevert(bytes("Not the seller"));
@@ -664,6 +696,7 @@ contract Faillapop_shop_Test is Test {
         vm.expectRevert(bytes("Item not disputed"));
         shop.disputedSaleReply(0, "Seller's reasoning");
     }
+
     function test_disputedSaleReply_RevertIf_SaleIsPending() public createLegitSale() buyLastItem() {
         // Reply to dispute
         vm.prank(SELLER1);
@@ -677,6 +710,7 @@ contract Faillapop_shop_Test is Test {
         vm.expectRevert(bytes("Item not disputed"));
         shop.disputedSaleReply(0, "Seller's reasoning");
     }
+
     function test_disputedSaleReply_RevertIf_SaleIsInVacation() public createLegitSale() setVacationMode() {
         // Reply to dispute
         vm.prank(SELLER1);
@@ -761,7 +795,7 @@ contract Faillapop_shop_Test is Test {
             vm.stopPrank();
         }
         
-        assertEq(shop.numValidSales(SELLER1), 10, "Seller should have 10 valid sales");
+        assertEq(shop.queryNumValidSales(SELLER1), 10, "Seller should have 10 valid sales");
         assertEq(powersellerNFT.totalPowersellers(), 0, "TotalPowerseller should be 0");
         assertEq(powersellerNFT.balanceOf(SELLER1), 0, "Seller should not have the badge yet");
         assertFalse(powersellerNFT.checkPrivilege(SELLER1), "Seller should not have the badge yet");
@@ -795,7 +829,7 @@ contract Faillapop_shop_Test is Test {
             vm.stopPrank();
         }
         
-        assertEq(shop.numValidSales(SELLER1), 10, "Seller should have 10 valid sales");
+        assertEq(shop.queryNumValidSales(SELLER1), 10, "Seller should have 10 valid sales");
         assertEq(powersellerNFT.totalPowersellers(), 0, "TotalPowerseller should be 0");
         assertEq(powersellerNFT.balanceOf(SELLER1), 0, "Seller should not have the badge yet");
         assertFalse(powersellerNFT.checkPrivilege(SELLER1), "Seller should not have the badge yet");
@@ -842,7 +876,7 @@ contract Faillapop_shop_Test is Test {
         shop.claimPowersellerBadge();
     }
 
-    function test_removeMaliciousSale() public createLegitSale() {  
+    function test_removeMaliciousSale() public createLegitSale() {
         // Remove malicious sale
         shop.removeMaliciousSale(0);
 
@@ -861,7 +895,7 @@ contract Faillapop_shop_Test is Test {
         assertEq(vault.userLockedBalance(SELLER1), 0, "Funds not correctly slashed"); 
     }
 
-    function test_removeMaliciousSale_FromPowerseller() public createLegitSale() {  
+    function test_removeMaliciousSale_FromPowerseller() public createLegitSale() {
         //Lets recreate 10 valid sales
         vm.prank(SELLER1);
         vault.doStake{value: 10 ether}();
@@ -929,4 +963,5 @@ contract Faillapop_shop_Test is Test {
         vm.expectRevert(bytes("itemId does not exist"));
         shop.removeMaliciousSale(0);
     }
+
 }
